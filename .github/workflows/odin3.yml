@@ -85,7 +85,7 @@ jobs:
           exit $status
 
       - name: Submodules
-        if: steps.up.outputs.merge != 'none'
+        if: steps.up.outputs.merge != 'none' && true
         run: git submodule update --init --recursive --jobs 8
 
       - name: Free disk space
@@ -115,7 +115,7 @@ jobs:
       - name: Build tools
         if: steps.up.outputs.merge != 'none'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ccache > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ccache autoconf autoconf-archive automake libtool > /dev/null
           (yes 2> /dev/null || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "cmake;3.31.6" > /dev/null || true
 
       - name: Restore dependency and compiler caches
@@ -139,6 +139,7 @@ jobs:
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: |
           set -euo pipefail
+          touch "$RUNNER_TEMP/stamp"
           cd src/android
           ./gradlew assembleRelease --console=plain
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/odin3.apk"
