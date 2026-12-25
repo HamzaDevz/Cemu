@@ -64,6 +64,16 @@ public:
 	glm::vec2 get_rotation() const override;
 	glm::vec2 get_trigger() const override;
 
+	// Touch screen pointer driven by a gamepad's right stick, see update_pointer
+	struct Pointer
+	{
+		glm::vec2 position; // 0..1 from the top left of the touch screen
+		bool touching;
+		bool blowing;
+	};
+	std::optional<Pointer> get_pointer() const;
+	bool is_pointer_showing_screen() const { return m_pointer_active && m_pointer_screen; }
+
 	bool is_mic_active() { return m_mic_active; }
 	bool is_screen_active() { return m_screen_active; }
 	bool is_screen_active_toggle() { return m_screen_active_toggle; }
@@ -104,6 +114,17 @@ private:
 	std::queue<std::vector<bool>> m_rumble_queue;
 	uint8 m_parser = 0;
 
+	std::atomic_bool m_pointer_active = false;
+	std::atomic_bool m_pointer_screen = false;
+	std::atomic_bool m_pointer_touching = false;
+	std::atomic_bool m_pointer_blowing = false;
+	std::atomic<glm::vec2> m_pointer_position{};
+	bool m_pointer_switched = false;
+	bool m_pointer_minus_down = false;
+	float m_pointer_hold_time = 0.0f;
+	std::chrono::steady_clock::time_point m_last_pointer_update{};
+
+	void update_pointer(VPADStatus_t& status);
 	void update_touch(VPADStatus_t& status);
 	void update_motion(VPADStatus_t& status);
 	glm::ivec2 m_last_touch_position{};

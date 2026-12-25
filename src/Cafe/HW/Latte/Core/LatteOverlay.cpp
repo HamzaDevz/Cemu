@@ -563,6 +563,26 @@ void LatteOverlay_render(bool pad_view)
 	}
 }
 
+void LatteOverlay_renderPointer(sint32 imageX, sint32 imageY, sint32 imageWidth, sint32 imageHeight)
+{
+	const auto controller = InputManager::instance().get_vpad_controller(0);
+	const auto pointer = controller ? controller->get_pointer() : std::nullopt;
+	if (!pointer)
+		return;
+
+	const ImVec2 center{imageX + pointer->position.x * imageWidth, imageY + pointer->position.y * imageHeight};
+	const float radius = imageHeight * 0.022f;
+	const float thickness = std::max(imageHeight * 0.004f, 2.0f);
+	auto* drawList = ImGui::GetForegroundDrawList();
+	if (pointer->touching)
+		drawList->AddCircleFilled(center, radius, IM_COL32(255, 170, 0, 200));
+	if (pointer->blowing)
+		drawList->AddCircle(center, radius * 1.7f, IM_COL32(90, 200, 255, 230), 0, thickness);
+	drawList->AddCircle(center, radius + thickness, IM_COL32(0, 0, 0, 200), 0, thickness);
+	drawList->AddCircle(center, radius, IM_COL32(255, 255, 255, 255), 0, thickness);
+	drawList->AddCircleFilled(center, thickness, IM_COL32(255, 255, 255, 255));
+}
+
 void LatteOverlay_init()
 {
 	g_state.processor_count = GetProcessorCount();

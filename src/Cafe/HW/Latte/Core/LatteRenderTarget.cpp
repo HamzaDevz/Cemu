@@ -998,6 +998,7 @@ void LatteRenderTarget_copyToBackbuffer(LatteTextureView* textureView, bool isPa
 #endif
 	nn::erreula::render(!isPadView);
 	LatteOverlay_render(isPadView);
+	LatteOverlay_renderPointer(imageX, imageY, imageWidth, imageHeight);
 	g_renderer->ImguiEnd();
 }
 
@@ -1016,7 +1017,7 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
 			return {false,false};
 		auto pressed = controller->is_screen_active();
 		auto toggle = controller->is_screen_active_toggle();
-		return {pressed && !toggle, pressed && toggle};
+		return {(pressed && !toggle) || controller->is_pointer_showing_screen(), pressed && toggle};
 	};
 
 	const bool tabPressed = WindowSystem::IsKeyDown(WindowSystem::PlatformKeyCodes::TAB);

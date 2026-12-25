@@ -7,6 +7,7 @@
 #include "WindowSystem.h"
 #include "input/InputManager.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
+#include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "Cafe/CafeSystem.h"
 
 enum ControllerVPADMapping2 : uint32
@@ -50,8 +51,8 @@ enum ControllerVPADMapping2 : uint32
 void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 {
 	controllers_update_states();
-	m_mic_active = false;
-	m_screen_active = false;
+	bool mic_active = false;
+	bool screen_active = false;
 	for (uint32 i = kButtonId_A; i < kButtonId_Max; ++i)
 	{
 		// axis will be aplied later
@@ -65,9 +66,9 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 			{
 				// special buttons
 				if (i == kButtonId_Mic)
-					m_mic_active = true;
+					mic_active = true;
 				else if (i == kButtonId_Screen)
-					m_screen_active = true;
+					screen_active = true;
 
 				continue;
 			}
@@ -110,6 +111,12 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 		status.hold |= VPAD_STICK_R_DOWN;
 	else if (rotation.y >= kAxisThreshold || (HAS_FLAG(last_hold, VPAD_STICK_R_UP) && rotation.y >= kHoldAxisThreshold))
 		status.hold |= VPAD_STICK_R_UP;
+
+#if BOOST_PLAT_ANDROID
+	update_pointer(status);
+#endif
+	m_mic_active = mic_active || m_pointer_blowing;
+	m_screen_active = screen_active;
 
 	// button repeat
 	const auto now = std::chrono::high_resolution_clock::now();
@@ -185,6 +192,68 @@ void VPADController::update()
 	}
 }
 
+std::optional<VPADController::Pointer> VPADController::get_pointer() const
+{
+	if (!m_pointer_active)
+		return std::nullopt;
+	return Pointer{m_pointer_position, m_pointer_touching, m_pointer_blowing};
+}
+
+// Plays the GamePad's touch screen and microphone with a gamepad that has neither: holding the right stick button turns
+// the right stick into a pointer, ZR touches, ZL blows and Minus shows the GamePad's picture. The game does not see
+// those inputs meanwhile, the others keep playing. Holding the right stick button again leaves.
+void VPADController::update_pointer(VPADStatus_t& status)
+{
+	constexpr float kHoldTime = 0.4f;
+	constexpr float kSpeed = 1.1f; // touch screen widths per second
+	constexpr float kAspect = 16.0f / 9.0f;
+
+	const auto now = std::chrono::steady_clock::now();
+	const float elapsed = std::min(std::chrono::duration<float>(now - m_last_pointer_update).count(), 0.1f);
+	m_last_pointer_update = now;
+
+	const uint32 hold = status.hold;
+	if (!HAS_FLAG(hold, VPAD_STICK_R))
+	{
+		m_pointer_hold_time = 0.0f;
+		m_pointer_switched = false;
+	}
+	else if (!m_pointer_switched && (m_pointer_hold_time += elapsed) >= kHoldTime)
+	{
+		m_pointer_switched = true;
+		m_pointer_active = !m_pointer_active;
+		m_pointer_position = glm::vec2{0.5f, 0.5f};
+		m_pointer_screen = false;
+		if (m_pointer_active)
+			LatteOverlay_pushNotification("GamePad : stick droit = viser, ZR = toucher, ZL = souffler, Select = son écran\nR3 maintenu = quitter ce mode", 6000);
+	}
+
+	if (!m_pointer_active)
+	{
+		m_pointer_touching = false;
+		m_pointer_blowing = false;
+		if (m_pointer_switched)
+			status.hold = hold & ~VPAD_STICK_R;
+		return;
+	}
+
+	const glm::vec2 stick{status.rightStick.x, status.rightStick.y};
+	const float speed = kSpeed * std::min(glm::length(stick), 1.0f) * elapsed;
+	const glm::vec2 position = m_pointer_position.load() + glm::vec2{stick.x, -stick.y * kAspect} * speed;
+	m_pointer_position = glm::clamp(position, 0.0f, 1.0f);
+	m_pointer_touching = HAS_FLAG(hold, VPAD_ZR);
+	m_pointer_blowing = HAS_FLAG(hold, VPAD_ZL);
+
+	const bool minus_down = HAS_FLAG(hold, VPAD_MINUS);
+	if (minus_down && !m_pointer_minus_down)
+		m_pointer_screen = !m_pointer_screen;
+	m_pointer_minus_down = minus_down;
+
+	status.hold = hold & ~(VPAD_STICK_R | VPAD_ZR | VPAD_ZL | VPAD_MINUS | VPAD_STICK_R_UP | VPAD_STICK_R_DOWN | VPAD_STICK_R_LEFT | VPAD_STICK_R_RIGHT);
+	status.rightStick.x = 0.0f;
+	status.rightStick.y = 0.0f;
+}
+
 void VPADController::update_touch(VPADStatus_t& status)
 {
 	status.tpData.touch = kTpTouchOff;
@@ -196,9 +265,9 @@ void VPADController::update_touch(VPADStatus_t& status)
 
 	auto& instance = InputManager::instance();
 	bool pad_view;
-	if (has_position())
+	if (m_pointer_touching || has_position())
 	{
-		const auto mouse = get_position();
+		const auto mouse = m_pointer_touching ? m_pointer_position.load() : get_position();
 
 		status.tpData.touch = kTpTouchOn;
 		status.tpData.validity = kTpValid;
