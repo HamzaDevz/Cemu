@@ -26,8 +26,28 @@ fun InputDevice.toControllerInfo(): NativeInput.ControllerInfo {
         name = name,
         hasRumble = hasRumble(),
         hasMotion = hasMotion(),
+        isBuiltIn = isBuiltIn(),
     )
 }
+
+private const val AYN_VENDOR_ID = 0x2020
+private const val ODIN_CONTROLLER_NAME = "Odin Controller"
+
+// The Odin's own pad when Android is set to an Xbox pad: named like a real one, told apart by the descriptor Android
+// derives from its ids (2020:0112). AYN also copies Bluetooth gamepads under its vendor id, with other descriptors.
+private const val ODIN_XBOX_MODE_DESCRIPTOR = "6dc63f813a1022bc62973a1a4c664c4c53b1c2c3"
+
+fun InputDevice.isBuiltIn(): Boolean {
+    if (vendorId != AYN_VENDOR_ID) {
+        return false
+    }
+
+    return name == ODIN_CONTROLLER_NAME
+            || descriptor == ODIN_XBOX_MODE_DESCRIPTOR
+            && listGameControllers().none { it.name == ODIN_CONTROLLER_NAME }
+}
+
+fun InputDevice.isAynCopy() = vendorId == AYN_VENDOR_ID && !isBuiltIn()
 
 fun listGameControllers() = InputDevice.getDeviceIds()
     .mapNotNull { InputDevice.getDevice(it) }

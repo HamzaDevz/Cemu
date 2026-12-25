@@ -1,11 +1,55 @@
 package info.cemu.cemu.emulation.input
 
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import info.cemu.cemu.common.android.inputdevice.isAynCopy
+import info.cemu.cemu.common.android.inputdevice.isBuiltIn
+import info.cemu.cemu.common.android.inputdevice.listGameControllers
 import info.cemu.cemu.common.android.inputevent.isFromPhysicalController
 import info.cemu.cemu.nativeinterface.NativeInput
+import kotlin.math.abs
 
 object InputHandler {
+    private const val COPY_DELAY_MS = 30L
+
+    private class Press(val keyCode: Int, val time: Long)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val lastPresses = mutableMapOf<Int, Press>()
+
+    // Lets the gamepad of a press join. AYN's mapping service copies a gamepad under its own vendor id: a press that
+    // comes from both within a few ms is one player's, who plays with the real one unless the copy already does.
+    fun claimController(event: KeyEvent) {
+        val device = event.device
+        val press = Press(event.keyCode, event.eventTime)
+        lastPresses[device.id] = press
+
+        if (NativeInput.isControllerPlaying(device.descriptor)) {
+            return
+        }
+
+        val counterparts = listGameControllers()
+            .filter { it.name == device.name && it.isAynCopy() != device.isAynCopy() && !it.isBuiltIn() }
+
+        if (counterparts.isEmpty() || device.isBuiltIn()) {
+            NativeInput.claimController(device.descriptor)
+            return
+        }
+
+        handler.postDelayed({
+            val counterpart = counterparts.find { other ->
+                val otherPress = lastPresses[other.id]
+                otherPress != null && otherPress.keyCode == press.keyCode
+                        && abs(otherPress.time - press.time) <= COPY_DELAY_MS
+            }
+            if (counterpart == null || !device.isAynCopy() && !NativeInput.isControllerPlaying(counterpart.descriptor)) {
+                NativeInput.claimController(device.descriptor)
+            }
+        }, COPY_DELAY_MS)
+    }
+
     fun onKeyEvent(event: KeyEvent): Boolean {
         if (!event.isFromPhysicalController()) {
             return false
@@ -14,7 +58,7 @@ object InputHandler {
         val device = event.device
 
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && KeyEvent.isGamepadButton(event.keyCode)) {
-            NativeInput.claimController(device.descriptor)
+            claimController(event)
         }
 
         NativeInput.onControllerKey(

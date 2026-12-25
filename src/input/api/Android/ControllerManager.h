@@ -32,6 +32,7 @@ class ControllerManager
 		std::string name{};
 		bool hasRumble{};
 		bool hasMotion{};
+		bool isBuiltIn{};
 	};
 
 	class ControllerCallbacks

@@ -26,6 +26,7 @@ import info.cemu.cemu.emulation.input.DeviceMotionHandler
 import info.cemu.cemu.emulation.input.HotkeyManager
 import info.cemu.cemu.emulation.input.InputHandler
 import info.cemu.cemu.emulation.input.NativeInputDeviceListener
+import info.cemu.cemu.nativeinterface.NativeInput
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -80,10 +81,14 @@ class EmulationActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // A pad's Home button (Xbox, PS) leaves the game, back to the frontend that launched it.
-        // Quit on release so the release does not reach the frontend
+        // Home (Xbox, PS) wakes a gamepad and lets it join, so only holding it leaves the game, back to the frontend
+        // that launched it. Quit on release so the release does not reach the frontend
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_MODE && event.isFromPhysicalController()) {
-            if (event.action == KeyEvent.ACTION_UP) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (processInputEvents && event.repeatCount == 0) {
+                    InputHandler.claimController(event)
+                }
+            } else if (event.eventTime - event.downTime >= HOME_QUIT_HOLD_MS) {
                 onQuit()
             }
             return true
@@ -192,5 +197,6 @@ class EmulationActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_LAUNCH_PATH: String = BuildConfig.APPLICATION_ID + ".LaunchPath"
+        private const val HOME_QUIT_HOLD_MS = 800L
     }
 }

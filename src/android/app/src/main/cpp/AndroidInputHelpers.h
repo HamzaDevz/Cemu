@@ -6,8 +6,10 @@
 ControllerPtr CreateDefaultDeviceController();
 
 // Binds the connected Android gamepads to players, see AndroidInputHelpers.cpp.
+void TrackAndroidControllers();
 void AssignAndroidControllers();
-void ClaimAndroidController(std::string_view descriptor);
+bool IsAndroidControllerPlaying(std::string_view descriptor);
+bool ClaimAndroidController(std::string_view descriptor);
 void ReturnPlayerOneToBuiltIn();
 
 class EmulatedControllerManager
@@ -35,6 +37,9 @@ class EmulatedControllerManager
 	std::map<uint64, std::string> GetMappings() const;
 
 	void SetDisabled();
+
+	// Takes the player out of the game, its profile stays
+	void Release();
 
 	EmulatedControllerPtr GetControllerPtr() const;
 

@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlin.collections.iterator
 
 object HotkeyManager {
-    private val pressedKeys: MutableSet<Int> = mutableSetOf()
+    // Per device: Select on one gamepad and Start on another are no combo
+    private val pressedKeys: MutableMap<Int, MutableSet<Int>> = mutableMapOf()
     private val activeActions: MutableSet<HotkeyAction> = mutableSetOf()
 
     private var hotkeyMappings: Map<HotkeyAction, HotkeyCombo> = emptyMap()
@@ -23,10 +24,11 @@ object HotkeyManager {
             return
         }
 
+        val deviceKeys = pressedKeys.getOrPut(keyEvent.deviceId) { mutableSetOf() }
         if (keyEvent.action == KeyEvent.ACTION_DOWN) {
-            pressedKeys.add(keyEvent.keyCode)
+            deviceKeys.add(keyEvent.keyCode)
         } else {
-            pressedKeys.remove(keyEvent.keyCode)
+            deviceKeys.remove(keyEvent.keyCode)
         }
 
         checkHotkeys()
@@ -36,7 +38,7 @@ object HotkeyManager {
         for ((action, combo) in hotkeyMappings) {
             val comboKeys = combo.keys
 
-            val isActive = pressedKeys.containsAll(comboKeys)
+            val isActive = pressedKeys.values.any { it.containsAll(comboKeys) }
 
             if (!isActive) {
                 activeActions.remove(action)

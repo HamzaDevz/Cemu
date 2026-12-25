@@ -1,6 +1,7 @@
 #include "AndroidInputHelpers.h"
 
 #include "input/api/Android/ControllerManager.h"
+#include "Cafe/HW/Latte/Core/LatteOverlay.h"
 #include "input/ControllerFactory.h"
 #include "input/emulated/ClassicController.h"
 #include "input/emulated/ProController.h"
@@ -15,16 +16,14 @@ ControllerPtr CreateDefaultDeviceController()
 	return controller;
 }
 
-// The handheld's own pad, which gives player 1 up to any gamepad that joins
-static constexpr std::string_view kBuiltInControllerName = "Odin Controller";
-
-static bool IsBuiltIn(std::string_view name)
+// The handheld's own pad reports Nintendo face buttons (A on the right) under this name, and Xbox ones (A at the
+// bottom) like other gamepads when Android is set to an Xbox pad.
+static bool HasNintendoFaces(std::string_view name)
 {
-	return name == kBuiltInControllerName;
+	return name == "Odin Controller";
 }
 
-// The handheld's own pad reports Nintendo face buttons (A on the right), other gamepads Xbox ones (A at the bottom):
-// copying mappings between them swaps A/B and X/Y so that each button keeps its place.
+// Copying mappings between both kinds swaps A/B and X/Y so that each button keeps its place.
 static uint64 SamePlaceButton(uint64 button, bool swapFaces)
 {
 	if (!swapFaces)
@@ -39,16 +38,31 @@ static uint64 SamePlaceButton(uint64 button, bool swapFaces)
 	}
 }
 
+// The GamePad and the Pro Controller have the same buttons under different ids. Returns 0 for a button target lacks.
+static uint64 SameButton(uint64 mapping, EmulatedController::Type source, EmulatedController::Type target)
+{
+	if (source == EmulatedController::Type::VPAD && target == EmulatedController::Type::Pro)
+	{
+		if (mapping == VPADController::kButtonId_Home)
+			return ProController::kButtonId_Home;
+		if (mapping > VPADController::kButtonId_StickR_Right)
+			return 0;
+		return mapping >= VPADController::kButtonId_Up ? mapping - VPADController::kButtonId_Up + ProController::kButtonId_Up : mapping;
+	}
+	return mapping;
+}
+
 // Maps controller to every mapping that source has on sourceController, with the same settings. Replaces
 // sourceController when target is source.
 static void CopyMappings(const EmulatedControllerPtr& target, const EmulatedControllerPtr& source, const ControllerPtr& sourceController, const ControllerPtr& controller)
 {
-	const bool swapFaces = IsBuiltIn(sourceController->display_name()) != IsBuiltIn(controller->display_name());
+	const bool swapFaces = HasNintendoFaces(sourceController->display_name()) != HasNintendoFaces(controller->display_name());
 	std::vector<std::pair<uint64, uint64>> mappings;
 	for (uint64 mapping = 0; mapping <= source->get_highest_mapping_id(); mapping++)
 	{
-		if (source->get_mapping_controller(mapping) == sourceController)
-			mappings.emplace_back(mapping, SamePlaceButton(source->get_mapping_button(mapping), swapFaces));
+		const uint64 targetMapping = SameButton(mapping, source->type(), target->type());
+		if (targetMapping != 0 && source->get_mapping_controller(mapping) == sourceController)
+			mappings.emplace_back(targetMapping, SamePlaceButton(source->get_mapping_button(mapping), swapFaces));
 	}
 	if (target == source)
 		target->remove_controller(sourceController);
@@ -60,6 +74,19 @@ static void CopyMappings(const EmulatedControllerPtr& target, const EmulatedCont
 
 namespace
 {
+	// The gamepad a player had when it went away, also while another one stands in for it. The latest to go have the
+	// highest order.
+	struct LostGamepad
+	{
+		std::string descriptor;
+		std::string name;
+		uint32 order;
+	};
+	std::array<std::optional<LostGamepad>, InputManager::kMaxController> s_lostGamepads;
+
+	// When each connected Android input device showed up
+	std::unordered_map<sint32, std::chrono::steady_clock::time_point> s_gamepadsSeen;
+
 	// Players and the connected gamepad each one plays with
 	struct AndroidPlayers
 	{
@@ -106,15 +133,23 @@ namespace
 			return false;
 		}
 
+		// The handheld's own pad, which gives player 1 up to any gamepad that joins
 		const ControllerManager::ControllerInfo* builtIn() const
 		{
-			auto it = std::ranges::find_if(gamepads, [](const auto& g) { return IsBuiltIn(g.name); });
+			auto it = std::ranges::find_if(gamepads, &ControllerManager::ControllerInfo::isBuiltIn);
 			return it != gamepads.end() ? &*it : nullptr;
 		}
 
-		// Binds gamepad to player in place of its Android controller, or mapped like player 1 when it has none. Not
-		// saved: the profiles keep their own gamepad, so borrowed gamepads do not pile up in them.
-		void assign(size_t player, const ControllerManager::ControllerInfo& gamepad)
+		bool isBuiltIn(const ControllerPtr& controller) const
+		{
+			const auto* gamepad = builtIn();
+			return gamepad && controller->uuid() == gamepad->descriptor;
+		}
+
+		// Binds gamepad to player in place of its Android controller, or mapped like player 1 when it has none: as
+		// a Pro Controller if player 1 has the GamePad, of which there is only one. Not saved: the profiles keep
+		// their own gamepad, so borrowed gamepads do not pile up in them.
+		bool assign(size_t player, const ControllerManager::ControllerInfo& gamepad)
 		{
 			auto controller = ControllerFactory::CreateController(InputAPI::Android, gamepad.descriptor, gamepad.name);
 			// Calibrated now, before the press that claims it is applied: buttons held when a controller calibrates
@@ -127,57 +162,119 @@ namespace
 			else
 			{
 				auto first = androidController(0);
-				if (player == 0 || !first || players[player] || players[0]->type() == EmulatedController::Type::VPAD)
-					return;
+				if (player == 0 || !first || players[player])
+					return false;
+				const auto type = players[0]->type();
 				auto& manager = EmulatedControllerManager::GetController(player);
-				manager.SetType(players[0]->type());
+				manager.SetType(type == EmulatedController::Type::VPAD ? EmulatedController::Type::Pro : type);
 				players[player] = manager.GetControllerPtr();
 				if (!players[player])
-					return;
+					return false;
 				CopyMappings(players[player], players[0], first, controller);
 			}
+			s_lostGamepads[player].reset();
 			cemuLog_log(LogType::Force, "Input: {} plays as player {} ({})", gamepad.name, player + 1, gamepad.descriptor);
+			if (!gamepad.isBuiltIn)
+				LatteOverlay_pushNotification(fmt::format("Joueur {} : {}", player + 1, gamepad.name), 3000);
+			return true;
 		}
 	};
 } // namespace
 
-// Profiles store the Android device descriptor, which is not stable: devices sharing vendor/product ids without a unique
-// id (the Odin 3's "Odin Controller" and "ODIN Station Virtual Mouse") get the same hash plus a registration-order nonce,
-// so they swap descriptors and the profile ends up bound to the mouse. Rebind such controllers to an unused gamepad of
-// the same name. Player 1 goes back to the handheld's own pad when its gamepad went away; other gamepads join with a
-// button press (ClaimAndroidController).
+// Called on each change of the connected gamepads, so that AssignAndroidControllers, called once they settle, knows in
+// which order they came and went.
+void TrackAndroidControllers()
+{
+	AndroidPlayers state;
+	std::erase_if(s_gamepadsSeen, [&](const auto& seen) { return std::ranges::find(state.gamepads, seen.first, &ControllerManager::ControllerInfo::id) == state.gamepads.end(); });
+	for (const auto& gamepad : state.gamepads)
+		s_gamepadsSeen.try_emplace(gamepad.id, std::chrono::steady_clock::now());
+
+	static uint32 s_order = 0;
+	for (size_t i = 0; i < state.players.size(); i++)
+	{
+		auto controller = state.androidController(i);
+		if (controller && !state.isConnected(controller) && !s_lostGamepads[i])
+			s_lostGamepads[i] = LostGamepad{controller->uuid(), controller->display_name(), ++s_order};
+	}
+}
+
+// Rebinds players whose gamepad went away to an unused one of the same name that just showed up:
+// - Profiles store the Android device descriptor, which is not stable: devices sharing vendor/product ids without a
+//   unique id (the Odin 3's "Odin Controller" and "ODIN Station Virtual Mouse") get the same hash plus a
+//   registration-order nonce, so they swap descriptors and the profile ends up bound to the mouse.
+// - AYN's mapping service hides one gamepad behind a copy of its own, and moves on to another gamepad when that one
+//   leaves: the copy stands in for the last gamepad that went away, until it is back.
+// Player 1 goes back to the handheld's own pad when its gamepad went away; other gamepads join with a button press
+// (ClaimAndroidController).
 void AssignAndroidControllers()
 {
-	auto& inputManager = InputManager::instance();
+	constexpr auto kNewGamepadTime = std::chrono::seconds(2);
 	AndroidPlayers state;
 	auto& players = state.players;
-	std::unordered_set<std::string> used;
-	for (size_t i = 0; i < players.size(); i++)
+	static bool s_firstTime = true;
+	const bool firstTime = std::exchange(s_firstTime, false);
+	if (firstTime)
 	{
-		if (auto holder = state.holder(i))
-			used.insert(holder->uuid());
-	}
-
-	for (size_t i = 0; i < players.size(); i++)
-	{
-		if (!players[i])
-			continue;
-		auto controllers = players[i]->get_controllers();
-		for (const auto& controller : controllers)
+		// Saved players 2 and up would keep a place for gamepads that no one may be playing with. Those that joining
+		// would set up the same anyway leave it to the gamepads that join; the others keep their type and mappings.
+		const auto joinType = players[0] && players[0]->type() != EmulatedController::Type::VPAD ? players[0]->type() : EmulatedController::Type::Pro;
+		for (size_t i = 1; i < players.size(); i++)
 		{
-			if (controller->api() != InputAPI::Android || state.isConnected(controller))
-				continue;
-			auto gamepad = std::ranges::find_if(state.gamepads, [&](const auto& g) {
-				return g.name == controller->display_name() && !used.contains(g.descriptor);
-			});
-			if (gamepad != state.gamepads.end())
+			auto controller = state.androidController(i);
+			if (controller && (players[i]->type() == joinType || state.isBuiltIn(controller)))
 			{
-				CopyMappings(players[i], players[i], controller, ControllerFactory::CreateController(InputAPI::Android, gamepad->descriptor, gamepad->name));
-				used.insert(gamepad->descriptor);
-				inputManager.save(i);
-				cemuLog_log(LogType::Force, "Input: player {} rebound to {} ({})", i + 1, gamepad->name, gamepad->descriptor);
+				EmulatedControllerManager::GetController(i).Release();
+				players[i].reset();
+				s_lostGamepads[i].reset();
 			}
 		}
+	}
+
+	auto rebind = [&](size_t player, const ControllerManager::ControllerInfo& gamepad) {
+		CopyMappings(players[player], players[player], state.androidController(player), ControllerFactory::CreateController(InputAPI::Android, gamepad.descriptor, gamepad.name));
+		// Gamepads that stand in for another one are not saved
+		if (gamepad.isBuiltIn)
+			InputManager::instance().save(player);
+		cemuLog_log(LogType::Force, "Input: player {} rebound to {} ({})", player + 1, gamepad.name, gamepad.descriptor);
+	};
+
+	std::vector<size_t> lostPlayers;
+	for (size_t i = 0; i < players.size(); i++)
+	{
+		auto& lost = s_lostGamepads[i];
+		if (!lost)
+			continue;
+		auto controller = state.androidController(i);
+		auto gamepad = std::ranges::find_if(state.gamepads, [&](const auto& g) { return g.descriptor == lost->descriptor && g.name == lost->name; });
+		if (!controller || controller->uuid() == lost->descriptor && gamepad != state.gamepads.end())
+		{
+			lost.reset();
+		}
+		else if (gamepad != state.gamepads.end() && !state.isUsed(gamepad->descriptor))
+		{
+			rebind(i, *gamepad);
+			lost.reset();
+		}
+		else if (!state.isConnected(controller))
+		{
+			lostPlayers.push_back(i);
+		}
+	}
+
+	std::ranges::sort(lostPlayers, std::greater{}, [](size_t player) { return s_lostGamepads[player]->order; });
+	for (size_t player : lostPlayers)
+	{
+		auto gamepad = std::ranges::find_if(state.gamepads, [&](const auto& g) {
+			if (g.name != s_lostGamepads[player]->name || state.isUsed(g.descriptor))
+				return false;
+			if (g.isBuiltIn)
+				return player == 0;
+			// At the start of a game, whoever presses first is player 1
+			return !firstTime && std::chrono::steady_clock::now() - s_gamepadsSeen[g.id] < kNewGamepadTime;
+		});
+		if (gamepad != state.gamepads.end())
+			rebind(player, *gamepad);
 	}
 
 	// The handheld's own pad leaves any other player it holds to take player 1
@@ -192,32 +289,33 @@ void AssignAndroidControllers()
 	}
 }
 
+bool IsAndroidControllerPlaying(std::string_view descriptor)
+{
+	return AndroidPlayers().isUsed(descriptor);
+}
+
 // Like a Switch, a gamepad that plays for no one joins on a button press: as player 1 if the handheld's own pad or no
 // gamepad holds it, else as the first free player. The handheld's own pad takes player 1 back when no one else plays.
-void ClaimAndroidController(std::string_view descriptor)
+// Returns whether the gamepad joined.
+bool ClaimAndroidController(std::string_view descriptor)
 {
 	AndroidPlayers state;
 	auto gamepad = std::ranges::find(state.gamepads, descriptor, &ControllerManager::ControllerInfo::descriptor);
 	if (gamepad == state.gamepads.end() || state.isUsed(descriptor))
-		return;
-	const bool builtIn = IsBuiltIn(gamepad->name);
+		return false;
+	const bool builtIn = gamepad->isBuiltIn;
 	bool othersFree = true;
 	for (size_t i = 1; i < state.players.size(); i++)
 		othersFree = othersFree && !state.holder(i);
 	if (builtIn && othersFree)
-	{
-		state.assign(0, *gamepad);
-		return;
-	}
+		return state.assign(0, *gamepad);
 	for (size_t i = 0; i < state.players.size(); i++)
 	{
 		auto holder = state.holder(i);
-		if (!holder || (!builtIn && IsBuiltIn(holder->display_name())))
-		{
-			state.assign(i, *gamepad);
-			return;
-		}
+		if (!holder || (!builtIn && state.isBuiltIn(holder)))
+			return state.assign(i, *gamepad);
 	}
+	return false;
 }
 
 // Leaving the dock hands player 1 back to the handheld's own pad, as on a Switch
@@ -351,6 +449,12 @@ std::map<uint64, std::string> EmulatedControllerManager::GetMappings() const
 void EmulatedControllerManager::SetDisabled()
 {
 	InputManager::instance().delete_controller(m_index, true);
+	m_emulatedController.reset();
+}
+
+void EmulatedControllerManager::Release()
+{
+	InputManager::instance().delete_controller(m_index);
 	m_emulatedController.reset();
 }
 

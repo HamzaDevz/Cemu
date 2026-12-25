@@ -191,6 +191,7 @@ Java_info_cemu_cemu_nativeinterface_NativeInput_setControllers(JNIEnv* env, [[ma
 	jfieldID nameFieldId = env->GetFieldID(controllerInfoClass, "name", "Ljava/lang/String;");
 	jfieldID hasRumbleFieldId = env->GetFieldID(controllerInfoClass, "hasRumble", "Z");
 	jfieldID hasMotionFieldId = env->GetFieldID(controllerInfoClass, "hasMotion", "Z");
+	jfieldID isBuiltInFieldId = env->GetFieldID(controllerInfoClass, "isBuiltIn", "Z");
 
 	for (jsize i = 0; i < arrayLength; i++)
 	{
@@ -202,6 +203,7 @@ Java_info_cemu_cemu_nativeinterface_NativeInput_setControllers(JNIEnv* env, [[ma
 			.name = JNIUtils::FromJString(env, static_cast<jstring>(env->GetObjectField(controllerObj, nameFieldId))),
 			.hasRumble = static_cast<bool>(env->GetBooleanField(controllerObj, hasRumbleFieldId)),
 			.hasMotion = static_cast<bool>(env->GetBooleanField(controllerObj, hasMotionFieldId)),
+			.isBuiltIn = static_cast<bool>(env->GetBooleanField(controllerObj, isBuiltInFieldId)),
 		};
 
 		controllerInfos.emplace_back(std::move(controllerInfo));
@@ -217,9 +219,21 @@ Java_info_cemu_cemu_nativeinterface_NativeInput_assignControllers([[maybe_unused
 }
 
 extern "C" [[maybe_unused]] JNIEXPORT void JNICALL
+Java_info_cemu_cemu_nativeinterface_NativeInput_trackControllers([[maybe_unused]] JNIEnv* env, [[maybe_unused]] jclass clazz)
+{
+	TrackAndroidControllers();
+}
+
+extern "C" [[maybe_unused]] JNIEXPORT jboolean JNICALL
+Java_info_cemu_cemu_nativeinterface_NativeInput_isControllerPlaying(JNIEnv* env, [[maybe_unused]] jclass clazz, jstring deviceDescriptor)
+{
+	return IsAndroidControllerPlaying(JNIUtils::FromJString(env, deviceDescriptor));
+}
+
+extern "C" [[maybe_unused]] JNIEXPORT jboolean JNICALL
 Java_info_cemu_cemu_nativeinterface_NativeInput_claimController(JNIEnv* env, [[maybe_unused]] jclass clazz, jstring deviceDescriptor)
 {
-	ClaimAndroidController(JNIUtils::FromJString(env, deviceDescriptor));
+	return ClaimAndroidController(JNIUtils::FromJString(env, deviceDescriptor));
 }
 
 extern "C" [[maybe_unused]] JNIEXPORT void JNICALL

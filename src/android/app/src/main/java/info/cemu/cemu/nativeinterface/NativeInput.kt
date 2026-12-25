@@ -170,18 +170,26 @@ object NativeInput {
         val name: String,
         val hasRumble: Boolean,
         val hasMotion: Boolean,
+        val isBuiltIn: Boolean,
     )
 
     @JvmStatic
     external fun setControllers(controllers: Array<ControllerInfo>)
 
+    /** Notes the gamepads that came and went since the last call, for [assignControllers]. */
+    @JvmStatic
+    external fun trackControllers()
+
     /** Rebinds players whose gamepad changed descriptor and gives player 1 back to the handheld's own pad. */
     @JvmStatic
     external fun assignControllers()
 
-    /** Lets a gamepad that plays for no one join, as on a Switch. */
+    /** Lets a gamepad that plays for no one join, as on a Switch. Returns whether it joined. */
     @JvmStatic
-    external fun claimController(deviceDescriptor: String)
+    external fun claimController(deviceDescriptor: String): Boolean
+
+    @JvmStatic
+    external fun isControllerPlaying(deviceDescriptor: String): Boolean
 
     @JvmStatic
     external fun returnPlayerOneToBuiltIn()

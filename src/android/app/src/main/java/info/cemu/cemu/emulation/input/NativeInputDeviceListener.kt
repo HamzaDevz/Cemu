@@ -3,6 +3,8 @@ package info.cemu.cemu.emulation.input
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
 import info.cemu.cemu.common.android.inputdevice.listGameControllers
 import info.cemu.cemu.common.android.inputdevice.toControllerInfo
 import info.cemu.cemu.common.input.InputDeviceListener
@@ -12,17 +14,25 @@ class NativeInputDeviceListener(private val context: Context) {
     private val inputManager
         get() = context.getSystemService(Context.INPUT_SERVICE) as InputManager?
 
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val assignControllers = Runnable { NativeInput.assignControllers() }
+
     private fun refreshControllers() {
         val gameControllerInfos = listGameControllers()
             .map { it.toControllerInfo() }
             .toTypedArray()
 
         NativeInput.setControllers(gameControllerInfos)
-        NativeInput.assignControllers()
+        NativeInput.trackControllers()
     }
 
     private val listener = object : InputDeviceListener {
-        override fun onInputDeviceChanged() = refreshControllers()
+        override fun onInputDeviceChanged() {
+            refreshControllers()
+            handler.removeCallbacks(assignControllers)
+            handler.postDelayed(assignControllers, SETTLE_DELAY_MS)
+        }
     }
 
     private val displayManager
@@ -47,10 +57,17 @@ class NativeInputDeviceListener(private val context: Context) {
         inputManager?.registerInputDeviceListener(listener, null)
         displayManager?.registerDisplayListener(displayListener, null)
         refreshControllers()
+        NativeInput.assignControllers()
     }
 
     fun unregister() {
+        handler.removeCallbacks(assignControllers)
         inputManager?.unregisterInputDeviceListener(listener)
         displayManager?.unregisterDisplayListener(displayListener)
+    }
+
+    companion object {
+        // One gamepad that comes or goes can change several input devices, a few ms apart
+        private const val SETTLE_DELAY_MS = 150L
     }
 }
