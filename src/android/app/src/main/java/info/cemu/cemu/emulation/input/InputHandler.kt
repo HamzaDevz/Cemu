@@ -37,6 +37,11 @@ object InputHandler {
             return
         }
 
+        // The copy may press its triggers later than the real gamepad does, going by their travel
+        if (device.isAynCopy() && (event.keyCode == KeyEvent.KEYCODE_BUTTON_L2 || event.keyCode == KeyEvent.KEYCODE_BUTTON_R2)) {
+            return
+        }
+
         handler.postDelayed({
             val counterpart = counterparts.find { other ->
                 val otherTime = lastPresses[Button(other.id, event.keyCode)]
