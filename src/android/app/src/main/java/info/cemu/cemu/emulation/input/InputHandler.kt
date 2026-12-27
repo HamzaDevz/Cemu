@@ -14,17 +14,16 @@ import kotlin.math.abs
 object InputHandler {
     private const val COPY_DELAY_MS = 30L
 
-    private class Press(val keyCode: Int, val time: Long)
+    private data class Button(val deviceId: Int, val keyCode: Int)
 
     private val handler = Handler(Looper.getMainLooper())
-    private val lastPresses = mutableMapOf<Int, Press>()
+    private val lastPresses = mutableMapOf<Button, Long>()
 
     // Lets the gamepad of a press join. AYN's mapping service copies a gamepad under its own vendor id: a press that
     // comes from both within a few ms is one player's, who plays with the real one unless the copy already does.
     fun claimController(event: KeyEvent) {
         val device = event.device
-        val press = Press(event.keyCode, event.eventTime)
-        lastPresses[device.id] = press
+        lastPresses[Button(device.id, event.keyCode)] = event.eventTime
 
         if (NativeInput.isControllerPlaying(device.descriptor)) {
             return
@@ -40,9 +39,8 @@ object InputHandler {
 
         handler.postDelayed({
             val counterpart = counterparts.find { other ->
-                val otherPress = lastPresses[other.id]
-                otherPress != null && otherPress.keyCode == press.keyCode
-                        && abs(otherPress.time - press.time) <= COPY_DELAY_MS
+                val otherTime = lastPresses[Button(other.id, event.keyCode)]
+                otherTime != null && abs(otherTime - event.eventTime) <= COPY_DELAY_MS
             }
             if (counterpart == null || !device.isAynCopy() && !NativeInput.isControllerPlaying(counterpart.descriptor)) {
                 NativeInput.claimController(device.descriptor)
