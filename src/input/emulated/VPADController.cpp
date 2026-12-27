@@ -4,6 +4,9 @@
 #ifdef HAS_SDL
 #include "input/api/SDL/SDLController.h"
 #endif
+#if BOOST_PLAT_ANDROID
+#include "input/api/Android/ControllerManager.h"
+#endif
 #include "WindowSystem.h"
 #include "input/InputManager.h"
 #include "Cafe/HW/Latte/Core/Latte.h"
@@ -113,7 +116,7 @@ void VPADController::VPADRead(VPADStatus_t& status, const BtnRepeat& repeat)
 		status.hold |= VPAD_STICK_R_UP;
 
 #if BOOST_PLAT_ANDROID
-	update_pointer(status);
+	update_pointer(status, ControllerManager::instance().is_shaken());
 #endif
 	m_mic_active = mic_active || m_pointer_blowing;
 	m_screen_active = screen_active;
@@ -202,7 +205,8 @@ std::optional<VPADController::Pointer> VPADController::get_pointer() const
 // Plays the GamePad's touch screen and microphone with a gamepad that has neither: holding the right stick button turns
 // the right stick into a pointer, ZR touches, ZL blows and Minus shows the GamePad's picture. The game does not see
 // those inputs meanwhile, the others keep playing. Holding the right stick button again leaves.
-void VPADController::update_pointer(VPADStatus_t& status)
+// Shaking a gamepad that has motion sensors blows at any time.
+void VPADController::update_pointer(VPADStatus_t& status, bool shaken)
 {
 	constexpr float kHoldTime = 0.4f;
 	constexpr float kSpeed = 1.1f; // touch screen widths per second
@@ -225,13 +229,13 @@ void VPADController::update_pointer(VPADStatus_t& status)
 		m_pointer_position = glm::vec2{0.5f, 0.5f};
 		m_pointer_screen = false;
 		if (m_pointer_active)
-			LatteOverlay_pushNotification("GamePad : stick droit = viser, ZR = toucher, ZL = souffler, Select = son écran\nR3 maintenu = quitter ce mode", 6000);
+			LatteOverlay_pushNotification("GamePad : stick droit = viser, ZR = toucher, ZL ou secouer = souffler, Select = son écran\nR3 maintenu = quitter ce mode", 6000);
 	}
 
 	if (!m_pointer_active)
 	{
 		m_pointer_touching = false;
-		m_pointer_blowing = false;
+		m_pointer_blowing = shaken;
 		if (m_pointer_switched)
 			status.hold = hold & ~VPAD_STICK_R;
 		return;
@@ -242,7 +246,7 @@ void VPADController::update_pointer(VPADStatus_t& status)
 	const glm::vec2 position = m_pointer_position.load() + glm::vec2{stick.x, -stick.y * kAspect} * speed;
 	m_pointer_position = glm::clamp(position, 0.0f, 1.0f);
 	m_pointer_touching = HAS_FLAG(hold, VPAD_ZR);
-	m_pointer_blowing = HAS_FLAG(hold, VPAD_ZL);
+	m_pointer_blowing = HAS_FLAG(hold, VPAD_ZL) || shaken;
 
 	const bool minus_down = HAS_FLAG(hold, VPAD_MINUS);
 	if (minus_down && !m_pointer_minus_down)

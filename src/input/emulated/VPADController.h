@@ -124,7 +124,7 @@ private:
 	float m_pointer_hold_time = 0.0f;
 	std::chrono::steady_clock::time_point m_last_pointer_update{};
 
-	void update_pointer(VPADStatus_t& status);
+	void update_pointer(VPADStatus_t& status, bool shaken);
 	void update_touch(VPADStatus_t& status);
 	void update_motion(VPADStatus_t& status);
 	glm::ivec2 m_last_touch_position{};

@@ -181,6 +181,7 @@ void ControllerManager::process_motion(
 
 		const auto dif = timestamp - state.lastMotionTimestamp;
 		state.lastMotionTimestamp = timestamp;
+		state.shakeDetector.update(std::chrono::steady_clock::now(), {accelX, accelY, accelZ});
 
 		if (dif <= 0ms)
 		{
@@ -201,5 +202,15 @@ void ControllerManager::process_motion(
 			deltaSeconds,
 			gyroX, gyroY, gyroZ,
 			accelX, accelY, accelZ);
+	});
+}
+
+bool ControllerManager::is_shaken()
+{
+	const auto now = std::chrono::steady_clock::now();
+	std::scoped_lock lock{m_mutex};
+	return std::ranges::any_of(m_states, [&](const auto& entry) {
+		std::shared_lock stateLock{entry.second->mutex};
+		return entry.second->shakeDetector.is_shaken(now);
 	});
 }

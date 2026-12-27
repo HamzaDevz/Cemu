@@ -2,6 +2,7 @@
 
 #include "input/api/ControllerState.h"
 #include "input/motion/MotionHandler.h"
+#include "input/motion/ShakeDetector.h"
 
 #include <android/input.h>
 
@@ -21,6 +22,7 @@ class ControllerManager
 
 		std::chrono::steady_clock::time_point lastMotionTimestamp{};
 		WiiUMotionHandler motionHandler{};
+		ShakeDetector shakeDetector{};
 
 		std::shared_mutex mutex{};
 	};
@@ -69,6 +71,9 @@ class ControllerManager
 		float accelX,
 		float accelY,
 		float accelZ);
+
+	// Whether any gamepad that plays is being shaken
+	bool is_shaken();
 
   private:
 	ControllerManager() = default;

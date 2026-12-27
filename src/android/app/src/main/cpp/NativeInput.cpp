@@ -466,25 +466,6 @@ Java_info_cemu_cemu_nativeinterface_NativeInput_setControllerSettings(JNIEnv* en
 	controller->set_settings(settings);
 }
 
-extern "C" [[maybe_unused]] JNIEXPORT jobjectArray JNICALL
-Java_info_cemu_cemu_nativeinterface_NativeInput_getMotionEnabledControllerDescriptors(JNIEnv* env, [[maybe_unused]] jclass clazz)
-{
-	using namespace std::views;
-	auto& inputManager = InputManager::instance();
-
-	auto controllers = iota(size_t{0}, InputManager::kMaxController) |
-					   transform([&](size_t i) { return inputManager.get_controller(i); }) |
-					   filter([](const auto& e) { return e != nullptr; }) |
-					   transform([](const auto& e) { return e->get_controllers(); }) |
-					   join |
-					   filter([](const auto& c) { return c->api() == InputAPI::Android && c->use_motion(); }) |
-					   transform([](const auto& c) { return c->uuid(); });
-
-	return JNIUtils::CreateStringObjectArray(
-		env,
-		controllers);
-}
-
 extern "C" [[maybe_unused]] JNIEXPORT void JNICALL
 Java_info_cemu_cemu_nativeinterface_NativeInput_setDeviceRumble([[maybe_unused]] JNIEnv* env, [[maybe_unused]] jclass clazz, jfloat rumble)
 {

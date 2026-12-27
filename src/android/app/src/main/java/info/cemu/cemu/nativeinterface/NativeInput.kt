@@ -321,8 +321,5 @@ object NativeInput {
     )
 
     @JvmStatic
-    external fun getMotionEnabledControllerDescriptors(): Array<String>
-
-    @JvmStatic
     external fun saveInputs()
 }

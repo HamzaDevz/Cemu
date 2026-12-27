@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import android.hardware.input.InputManager
 import android.os.Build
 import android.view.InputDevice
+import info.cemu.cemu.common.android.inputdevice.hasMotion
 import info.cemu.cemu.common.android.inputdevice.listGameControllers
 import info.cemu.cemu.common.input.InputDeviceListener
 import info.cemu.cemu.nativeinterface.NativeInput
@@ -102,7 +103,7 @@ class ControllerMotionHandler(private val context: Context) {
         }
     }
 
-    private val listeners = mutableMapOf<String, ControllerSensorEventListener>()
+    private val listeners = mutableMapOf<Int, ControllerSensorEventListener>()
 
     fun register() {
         inputManager?.registerInputDeviceListener(inputDeviceListener, null)
@@ -116,23 +117,23 @@ class ControllerMotionHandler(private val context: Context) {
     }
 
     private fun refreshControllers() {
-        val motionEnabledInputDevices = NativeInput.getMotionEnabledControllerDescriptors().toSet()
+        // Also those whose motion the game does not get: shaking them blows into the GamePad's microphone
         val currentDevices = listGameControllers()
-            .filter { motionEnabledInputDevices.contains(it.descriptor) }
-            .associateBy { it.descriptor }
+            .filter { it.hasMotion() }
+            .associateBy { it.id }
 
         val toRemove = listeners.keys - currentDevices.keys
-        for (descriptor in toRemove) {
-            listeners[descriptor]?.unregister()
-            listeners.remove(descriptor)
+        for (id in toRemove) {
+            listeners[id]?.unregister()
+            listeners.remove(id)
         }
 
         val toAdd = currentDevices.keys - listeners.keys
-        for (descriptor in toAdd) {
-            val inputDevice = currentDevices[descriptor] ?: continue
-            val listener = ControllerSensorEventListener(descriptor, inputDevice)
+        for (id in toAdd) {
+            val inputDevice = currentDevices[id] ?: continue
+            val listener = ControllerSensorEventListener(inputDevice.descriptor, inputDevice)
             listener.register()
-            listeners[descriptor] = listener
+            listeners[id] = listener
         }
     }
 
