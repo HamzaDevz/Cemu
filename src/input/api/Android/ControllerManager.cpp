@@ -2,6 +2,8 @@
 
 #include "api/Controller.h"
 
+#include <android/keycodes.h>
+
 ControllerManager& ControllerManager::instance()
 {
 	static ControllerManager instance;
@@ -205,12 +207,13 @@ void ControllerManager::process_motion(
 	});
 }
 
-bool ControllerManager::is_shaken()
+bool ControllerManager::is_blowing()
 {
 	const auto now = std::chrono::steady_clock::now();
 	std::scoped_lock lock{m_mutex};
 	return std::ranges::any_of(m_states, [&](const auto& entry) {
 		std::shared_lock stateLock{entry.second->mutex};
-		return entry.second->shakeDetector.is_shaken(now);
+		const auto& state = *entry.second;
+		return state.isConnected && (state.shakeDetector.is_shaken(now) || state.inputs.buttons.GetButtonState(AKEYCODE_BUTTON_THUMBL));
 	});
 }

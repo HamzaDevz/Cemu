@@ -72,8 +72,9 @@ class ControllerManager
 		float accelY,
 		float accelZ);
 
-	// Whether any gamepad that plays is being shaken
-	bool is_shaken();
+	// Whether any gamepad that plays blows into the GamePad's microphone: by being shaken, or by its left stick button
+	// for those without motion sensors (Xbox)
+	bool is_blowing();
 
   private:
 	ControllerManager() = default;
