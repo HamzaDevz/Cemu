@@ -14,6 +14,7 @@
 #include "HW/Latte/Renderer/RendererCore.h"
 #include "config/ActiveSettings.h"
 #include "WindowSystem.h"
+#include "Cafe/CafeSystem.h"
 #include "Cafe/OS/libs/erreula/erreula.h"
 #include "input/InputManager.h"
 #include "Cafe/OS/libs/swkbd/swkbd.h"
@@ -373,15 +374,15 @@ uint8 LatteMRT::GetActiveColorBufferMask(const LatteDecompilerShader* pixelShade
 	{
 		if( (colorBufferMask&(1<<i)) == 0 )
 			continue;
-		if (regView[mmCB_COLOR0_BASE + i] == MPTR_NULL) [[unlikely]]
+		// also check for zero format since it disables color writes
+		uint32 regColorInfo = regView[mmCB_COLOR0_INFO + i];
+		if (regView[mmCB_COLOR0_BASE + i] == MPTR_NULL || ((regColorInfo >> 2) & 0x3F) == 0) [[unlikely]]
 		{
 			colorBufferMask &= ~(1 << i);
 			continue;
 		}
 		// get width/height
 		uint32 regColorSize = regView[mmCB_COLOR0_SIZE + i];
-		uint32 regColorInfo = regView[mmCB_COLOR0_INFO + i];
-		// decode color buffer reg info
 		uint32 colorBufferPitch = (((regColorSize >> 0) & 0x3FF) + 1);
 		colorBufferPitch <<= 3;
 		uint32 pitchHeight = (((regColorSize >> 10) & 0xFFFFF) + 1);
@@ -793,6 +794,7 @@ void LatteRenderTarget_itHLEClearColorDepthStencil(uint32 clearMask,
 	uint64 eventCounter = LatteTexture_getNextUpdateEventCounter();
 	if ((clearMask & 1) != 0 && colorBufferMPTR != MPTR_NULL && colorBufferWidth > 0 && colorBufferHeight > 0)
 	{
+		cemu_assert(colorBufferViewFirstSlice < 2048);
 		// clear color
 		sint32 searchIndex = 0;
 		bool targetFound = false;
@@ -821,6 +823,7 @@ void LatteRenderTarget_itHLEClearColorDepthStencil(uint32 clearMask,
 	// clear depth or stencil buffer (if flag set)
 	if ((hasDepthClear || hasStencilClear) && depthBufferMPTR != MPTR_NULL)
 	{
+		cemu_assert(depthBufferViewFirstSlice >= 0 && depthBufferViewFirstSlice < 2048);
 		std::vector<LatteTexture*> list_depthClearTextures;
 		LatteTC_LookupTexturesByPhysAddr(depthBufferMPTR, list_depthClearTextures);
 		bool foundMatchingDepthBuffer = false;
@@ -1020,7 +1023,7 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
 		return {(pressed && !toggle) || controller->is_pointer_showing_screen(), pressed && toggle};
 	};
 
-	const bool tabPressed = WindowSystem::IsKeyDown(WindowSystem::PlatformKeyCodes::TAB);
+	const bool tabPressed = !CafeSystem::IsUSBKeyboardInUse() && WindowSystem::IsKeyDown(WindowSystem::PlatformKeyCodes::TAB);
 	const bool ctrlPressed = WindowSystem::IsKeyDown(WindowSystem::PlatformKeyCodes::LCONTROL);
 	const auto [vpad0Active, vpad0Toggle] = getVPADScreenActive(0);
 	const auto [vpad1Active, vpad1Toggle] = getVPADScreenActive(1);

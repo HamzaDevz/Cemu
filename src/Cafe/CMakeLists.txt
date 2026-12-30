@@ -2,6 +2,7 @@ add_library(CemuCafe
   Account/Account.cpp
   Account/AccountError.h
   Account/Account.h
+  CafeInput.cpp
   CafeSystem.cpp
   CafeSystem.h
   Filesystem/fsc.cpp
@@ -428,6 +429,8 @@ add_library(CemuCafe
   OS/libs/nsyshid/Dimensions.h
   OS/libs/nsyshid/Infinity.cpp
   OS/libs/nsyshid/Infinity.h
+  OS/libs/nsyshid/Mouse.cpp
+  OS/libs/nsyshid/Mouse.h
   OS/libs/nsyshid/Skylander.cpp
   OS/libs/nsyshid/Skylander.h
   OS/libs/nsyshid/SkylanderXbox360.cpp
@@ -676,9 +679,6 @@ endif()
 
 if (ENABLE_LIBUSB)
   if (ENABLE_VCPKG)
-    if(WIN32)
-      set(PKG_CONFIG_EXECUTABLE "${VCPKG_INSTALLED_DIR}/x64-windows/tools/pkgconf/pkgconf.exe")
-    endif()
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(libusb REQUIRED IMPORTED_TARGET libusb-1.0)
     target_link_libraries(CemuCafe PRIVATE PkgConfig::libusb)

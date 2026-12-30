@@ -196,7 +196,7 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 
 	// audio
 	auto audio = parser.get("Audio");
-	audio_api = audio.get("api", 0);
+	audio_api = audio.get("api", audio_api);
 	audio_delay = audio.get("delay", 2);
 	tv_channels = audio.get("TVChannels", kStereo);
 	pad_channels = audio.get("PadChannels", kStereo);
@@ -289,6 +289,8 @@ XMLConfigParser CemuConfig::Load(XMLConfigParser& parser)
 	emulated_usb_devices.emulate_skylander_portal = usbdevices.get("EmulateSkylanderPortal", emulated_usb_devices.emulate_skylander_portal);
 	emulated_usb_devices.emulate_infinity_base = usbdevices.get("EmulateInfinityBase", emulated_usb_devices.emulate_infinity_base);
 	emulated_usb_devices.emulate_dimensions_toypad = usbdevices.get("EmulateDimensionsToypad", emulated_usb_devices.emulate_dimensions_toypad);
+	emulated_usb_devices.emulate_keyboard = usbdevices.get("EmulateKeyboard", emulated_usb_devices.emulate_keyboard);
+	emulated_usb_devices.emulate_mouse = usbdevices.get("EmulateMouse", emulated_usb_devices.emulate_mouse);
 
 	
 #if BOOST_PLAT_ANDROID
@@ -459,6 +461,8 @@ XMLConfigParser CemuConfig::Save(XMLConfigParser& parser)
 	usbdevices.set("EmulateSkylanderPortal", emulated_usb_devices.emulate_skylander_portal.GetValue());
 	usbdevices.set("EmulateInfinityBase", emulated_usb_devices.emulate_infinity_base.GetValue());
 	usbdevices.set("EmulateDimensionsToypad", emulated_usb_devices.emulate_dimensions_toypad.GetValue());
+	usbdevices.set("EmulateKeyboard", emulated_usb_devices.emulate_keyboard.GetValue());
+	usbdevices.set("EmulateMouse", emulated_usb_devices.emulate_mouse.GetValue());
 
 #if BOOST_PLAT_ANDROID
 	config.set("custom_driver_path", custom_driver_path.GetValue());
