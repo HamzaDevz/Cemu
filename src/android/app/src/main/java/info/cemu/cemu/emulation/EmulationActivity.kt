@@ -3,6 +3,7 @@ package info.cemu.cemu.emulation
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -127,6 +128,9 @@ class EmulationActivity : AppCompatActivity() {
         setupHotkeys()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // Android holds stick moves back until the next vsync, which may come 200 ms late: take them as they come
+        window.decorView.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_JOYSTICK)
 
         setFullscreen()
 
